@@ -20,6 +20,7 @@
 //!
 //! This crate provides an embeddable consensus component that type
 //! that can be instantiated within a larger application.
+
 #![allow(clippy::redundant_field_names)]
 #![allow(clippy::type_complexity)]
 
