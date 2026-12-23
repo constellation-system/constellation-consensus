@@ -16,12 +16,40 @@
 // License along with this program.  If not, see
 // <https://www.gnu.org/licenses/>.
 
+//! Configuration objects.
+//!
+//! This module provides configuration objects for creating various
+//! types in this crate.  Configuration objects support
+//! serialization/deserialization through [`serde`], and are designed
+//! specifically to be serialized and deserialized as YAML using
+//! `yaml_serde`.
+
 use constellation_channels::config::ThreadedNSNameCachesConfig;
 use constellation_component_common::config::DispatchLargeObjBusConfig;
 use constellation_component_common::config::MulticastDatagramBusConfig;
 use serde::Deserialize;
 use serde::Serialize;
 
+/// Configuration object for the consensus component.
+///
+/// # YAML Format
+///
+/// The YAML format has the following fields:
+///
+/// - `round-ids`: Configuration for round ID generators.  This field is
+///   optional.
+///
+/// - `hash`: Configuration for the hash algorithm for forming batches.  This
+///   field is optional.
+///
+/// - `proto`: Configuration for the consensus protocol.  This field is
+///   optional.
+///
+/// - `multicast`: [`MulticastDatagramBusConfig`] for the bus used for the
+///   consensus protocol.
+///
+/// - `peers`: [`DispatchLargeObjBusConfig`] for the bus used for peer
+///   communications.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename = "consensus-component")]
 #[serde(rename_all = "kebab-case")]
@@ -154,6 +182,7 @@ where
     PeerIDs: Default,
     PeerEpochs: Default
 {
+    /// Get the multicast bus configuration used for the consensus protocol.
     #[inline]
     pub fn multicast(
         &self
@@ -171,21 +200,25 @@ where
         &self.multicast
     }
 
+    /// Get the round ID generator configuration.
     #[inline]
     pub fn round_ids(&self) -> &RoundIDs {
         &self.round_ids
     }
 
+    /// Get the consensus protocol configuration.
     #[inline]
     pub fn proto(&self) -> &Proto {
         &self.proto
     }
 
+    /// Get the hash algorithm configuration.
     #[inline]
     pub fn hash(&self) -> &Hash {
         &self.hash
     }
 
+    /// Get the dispatch bus configuration used in the peer communications.
     #[inline]
     pub fn peers(
         &self
@@ -204,6 +237,21 @@ where
         &self.peers
     }
 
+    /// Decompose this `ConsensusComponentConfig` into its components.
+    ///
+    /// # Return Value
+    ///
+    /// Returns a tuple consisting of the following:
+    ///
+    /// 1. The round ID generator configuration.
+    ///
+    /// 1. The hash algorithm configuration.
+    ///
+    /// 1. The consensus protocol configuration.
+    ///
+    /// 1. The multicast bus configuration used in the consensus protocol.
+    ///
+    /// 1. The dispatch bus configuration used in the peer communications.
     #[inline]
     pub fn take(
         self
@@ -245,12 +293,15 @@ where
     }
 }
 
-/// Top-level master configuration object.
+/// Top-level configuration object for a standalone consensus component.
 ///
-/// Most configuration objects should be contained in
-/// [ConsensusConfig]; however, there are additional configurations
-/// that need to exist in a standalone instance, such as
-/// [NameCachesRefreshConfig].
+/// # YAML Format
+///
+/// The YAML format has the following fields:
+///
+/// - `name-caches`: A [`ThreadedNSNameCachesConfig`] for the name caches.
+///
+/// - `consensus`: A [`ConsensusComponentConfig`].
 #[cfg(feature = "standalone")]
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename = "consensus-config")]
@@ -377,6 +428,7 @@ where
     PeerIDs: Default,
     PeerEpochs: Default
 {
+    /// Get the consensus component configuration.
     #[inline]
     pub fn consensus(
         &self
@@ -406,6 +458,14 @@ where
     }
 
     /// Decompose this `StandaloneConfig` into its components.
+    ///
+    /// # Return Value
+    ///
+    /// Returns a tuple consisting of the following:
+    ///
+    /// 1. The name cache configuration.
+    ///
+    /// 1. The consensus component configuration.
     #[inline]
     pub fn take(
         self

@@ -16,6 +16,12 @@
 // License along with this program.  If not, see
 // <https://www.gnu.org/licenses/>.
 
+//! Consensus component.
+//!
+//! This module provides the top-level implementation of the consensus
+//! component, [`ConsensusComponent`].  This manages a Constellation
+//! consensus node, and can be embedded in a larger application.
+
 #[cfg(feature = "standalone")]
 use std::convert::Infallible;
 use std::fmt::Debug;
@@ -70,9 +76,66 @@ use crate::types::ConsensusTypes;
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct PartyRoundIdx(usize);
 
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct StringPrincipalCodec;
-
+/// Constellation consensus component implementation.
+///
+/// This is a Constellation consensus node that can be embedded into
+/// an application.  It requires only a context object that provides
+/// an
+/// [`NSNameCaches`](constellation_channels::resolve::cache::NSNameCachesCtx)
+/// implementation.
+///
+/// # Usage
+///
+/// The `ConsensusComponent` is created from a configuration object
+/// and a context using the [`create`](ConsensusComponent::create)
+/// function, then launched with the
+/// [`start`](ConsensusComponent::start) function.  After this, the
+/// consensus component will run independently in a separate thread
+/// until it shuts down, or the [`ShutdownFlag`] given to
+/// [`start`](ConsensusComponent::start) is signalled.
+///
+/// The [`ConsensusComponentCleanup`] produced by
+/// [`start`](ConsensusComponent::start) is used to join the
+/// underlying threads.
+///
+/// # Functionality
+///
+/// Once [`start`](ConsensusComponent::start)ed, a consensus node is
+/// described by the configuration object given as an argument to
+/// [`create`](ConsensusComponent::create) is brought into existence.
+///
+/// ## Setup
+///
+/// The new node will immediately attempt to set up any sockets mandated
+/// by the configuration and begin listening on them.  The behavior
+/// regarding incoming connections will vary depending on the exact
+/// nature of the socket:
+///
+/// - Sockets specified for the consensus protocol's multicast bus will reject
+///   sessions that do not authenticate as one of the counterparties identified
+///   in the configuration (aside from `self-party`, which represents this node)
+///
+/// - Sockets specified by the dispatch bus for peer communications will accept
+///   any peer that passes session authentication, dispatching a session for
+///   that peer.
+///
+/// ## Operation
+///
+/// The node will immediately begin executing the consensus protocol.
+/// At present, it will start from an empty transaction history (this
+/// will change in the future).  This will result in the node
+/// attempting to contact the other consensus nodes specified in the
+/// multicast bus configuration to exchange protocol messages.
+///
+/// The node will submit any queued transaction requests and attempt
+/// to resolve consensus rounds whenever there is a demand for one,
+/// either until some condition forces it to stop, or the
+/// [`ShutdownFlag`] is triggered.
+///
+/// The node will also report rounds to and queue transaction requests
+/// from peers who have established contact.  Queued transactions may
+/// be disseminated to other consensus parties once recieved, and may
+/// trigger new consensus rounds.
 pub struct ConsensusComponent<Types>
 where
     Types: 'static + ConsensusTypes + Send {
@@ -88,6 +151,10 @@ where
     time_update: Option<Instant>
 }
 
+/// Cleanup handle for [`ConsensusComponent`].
+///
+/// This is produced by [`start`](ConsensusComponent::start), and is
+/// used to join the underlying threads.
 pub struct ConsensusComponentCleanup<Types>
 where
     Types: 'static + ConsensusTypes + Send {
@@ -96,6 +163,10 @@ where
     state_join: JoinHandle<()>
 }
 
+/// Error cleanup handle for [`ConsensusComponent`].
+///
+/// This is produced by [`start`](ConsensusComponent::start) if an
+/// error occurs, and is used to join the underlying threads.
 pub struct ConsensusComponentErrorCleanup<Types>
 where
     Types: 'static + ConsensusTypes + Send {
@@ -104,6 +175,7 @@ where
     state_join: Option<JoinHandle<()>>
 }
 
+/// Errors that can occur creating a [`ConsensusComponent`]
 pub enum ConsensusComponentCreateError<
     RoundIDs,
     Hash,
@@ -111,18 +183,54 @@ pub enum ConsensusComponentCreateError<
     Rounds,
     Parties
 > {
-    RoundIDs { err: RoundIDs },
-    Hash { err: Hash },
-    Consensus { err: Consensus },
-    Rounds { err: Rounds },
-    Parties { err: Parties },
-    IO { err: std::io::Error },
+    /// Error occurred creating the round ID generator.
+    RoundIDs {
+        /// The error that occurred creating the round ID generator.
+        err: RoundIDs
+    },
+    /// Error occurred creating the hash algorithm.
+    Hash {
+        /// The error that occurred creating the hash algorithm.
+        err: Hash
+    },
+    /// Error occurred creating the consensus protocol engine.
+    Consensus {
+        /// The error that occurred creating the consensus protocol
+        /// engine.
+        err: Consensus
+    },
+    /// Error occurred creating the inter-round protocol state.
+    Rounds {
+        /// The error that occurred creating the inter-round protocol state.
+        err: Rounds
+    },
+    /// Error occurred setting the parties.
+    Parties {
+        /// The error that occurred setting the parties.
+        err: Parties
+    },
+    /// A low-level I/O error occurred.
+    IO {
+        /// The low-level I/O error that occurred.
+        err: std::io::Error
+    },
+    /// Mutex was poisoned.
     MutexPoison
 }
 
+/// Errors that can occur starting a [`ConsensusComponent`]
 pub enum ConsensusComponentRunError {
-    Poll { err: PollThreadStartError },
-    IO { err: std::io::Error },
+    /// Error occurred starting the polling thread.
+    Poll {
+        /// The error that occurred starting the polling thread.
+        err: PollThreadStartError
+    },
+    /// A low-level I/O error occurred.
+    IO {
+        /// The low-level I/O error that occurred.
+        err: std::io::Error
+    },
+    /// Mutex was poisoned.
     MutexPoison
 }
 
@@ -144,6 +252,15 @@ impl<Types> ConsensusComponent<Types>
 where
     Types: ConsensusTypes + Send
 {
+    /// Create a `ConsensusComponent`.
+    ///
+    /// # Parameters
+    ///
+    /// - `config`: The configuration object.
+    ///
+    /// - `ctx`: The context.
+    ///
+    /// - `shutdown`: The shutdown flag to use to signal shutdown.
     pub fn create(
         config: ConsensusComponentConfig<
             Types::RoundIDsConfig,
@@ -272,6 +389,11 @@ where
         })
     }
 
+    /// Start the `ConsensusComponent`.
+    ///
+    /// # Parameters
+    ///
+    /// - `shutdown`: [`ShutdownFlag`] used to signal shutdown.
     pub fn start(
         self,
         shutdown: ShutdownFlag
@@ -355,6 +477,8 @@ impl<Types> ConsensusComponentCleanup<Types>
 where
     Types: ConsensusTypes + Send
 {
+    /// Clean up the runtime for the [`ConsensusComponent`] and join
+    /// all threads.
     pub fn cleanup(self) {
         let ConsensusComponentCleanup {
             consensus_join,
@@ -380,6 +504,8 @@ impl<Types> ConsensusComponentErrorCleanup<Types>
 where
     Types: ConsensusTypes + Send
 {
+    /// Clean up the portions of runtime for the
+    /// [`ConsensusComponent`] that were started and join all threads.
     pub fn cleanup(self) {
         debug!(target: "consensus-standalone",
                "cleaning up consensus");
@@ -460,17 +586,20 @@ impl Display for ConsensusComponentRunError {
 }
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 pub struct StandaloneCreateCleanup {
     shutdown: ShutdownFlag,
     caches_join: JoinHandle<()>
 }
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 pub struct StandaloneCreateErrorCleanup {
     caches: Option<StandaloneCreateCleanup>
 }
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 #[derive(Clone)]
 pub struct StandaloneCtx {
     caches: ThreadedNSNameCaches
@@ -754,21 +883,27 @@ use crate::types::ConsensusPeerTypes;
 use crate::types::ConsensusRecvTypes;
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 pub struct StandaloneConsensusTypes;
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 pub struct StandaloneConsensusBusTypes;
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 pub struct StandalonePeerBusTypes;
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 pub struct StandalonePBFTIDTypes;
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 pub struct StandalonePBFTTypes;
 
 #[cfg(feature = "standalone")]
+#[doc(hidden)]
 pub type StandaloneConsensusComponent =
     ConsensusComponent<StandaloneConsensusTypes>;
 
