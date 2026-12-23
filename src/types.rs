@@ -190,8 +190,7 @@ pub trait ConsensusTypes:
         + Send
         + Sync;
     /// Type of round IDs.
-    type RoundID: Clone + Debug + Display + From<u128>
-        + Into<u128> + Ord + Send;
+    type RoundID: Clone + Debug + Display + From<u128> + Into<u128> + Ord + Send;
     /// Type of configuration objects for
     /// [`RoundIDs`](ConsensusTypes::RoundIDs).
     type RoundIDsConfig: Default + for<'a> Deserialize<'a> + Serialize;
@@ -326,16 +325,13 @@ pub trait ConsensusTypes:
         + Send;
     /// Type of configuration object for message authenticators for the
     /// large object protocol for the peer communications.
-    type PeerProtoAuthConfig: Clone + for<'a> Deserialize<'a>
-            + Serialize + Send;
+    type PeerProtoAuthConfig: Clone + for<'a> Deserialize<'a> + Serialize + Send;
     /// Type of configuration object for message authenticators for the
     /// peer communications.
-        type PeerMsgAuthConfig: Clone + for<'a> Deserialize<'a>
-            + Serialize + Send;
+    type PeerMsgAuthConfig: Clone + for<'a> Deserialize<'a> + Serialize + Send;
     /// Type of configuration object for session authenticators for the
     /// peer communications.
-        type PeerSessAuthConfig: Clone + for<'a> Deserialize<'a>
-            + Serialize + Send;
+    type PeerSessAuthConfig: Clone + for<'a> Deserialize<'a> + Serialize + Send;
     /// Type of configuration object for base
     /// [`DatagramXfrm`](constellation_common::net::DatagramXfrm)s
     /// for UDP sockets for the peer comunications.

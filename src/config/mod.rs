@@ -36,17 +36,17 @@ use serde::Serialize;
 ///
 /// The YAML format has the following fields:
 ///
-/// - `round-ids`: Configuration for round ID generators.  This field
-///   is optional.
+/// - `round-ids`: Configuration for round ID generators.  This field is
+///   optional.
 ///
-/// - `hash`: Configuration for the hash algorithm for forming
-///   batches.  This field is optional.
+/// - `hash`: Configuration for the hash algorithm for forming batches.  This
+///   field is optional.
 ///
-/// - `proto`: Configuration for the consensus protocol.  This field
-///   is optional.
+/// - `proto`: Configuration for the consensus protocol.  This field is
+///   optional.
 ///
-/// - `multicast`: [`MulticastDatagramBusConfig`] for the bus used for
-///   the consensus protocol.
+/// - `multicast`: [`MulticastDatagramBusConfig`] for the bus used for the
+///   consensus protocol.
 ///
 /// - `peers`: [`DispatchLargeObjBusConfig`] for the bus used for peer
 ///   communications.

@@ -20,6 +20,20 @@
 //!
 //! This crate provides an embeddable consensus component that type
 //! that can be instantiated within a larger application.
+//!
+//! # The Consensus Component
+//!
+//! The top-level type implementing the consensus component is
+//! [`ConsensusComponent`](crate::component::ConsensusComponent).  See
+//! its documentation for details on its functionality.
+//!
+//! ## Standalone Implementation
+//!
+//! The [`ConsensusComponent`](crate::component::ConsensusComponent)
+//! type is intended for embedding into a larger application; if the
+//! `standalone` feature is enabled, then a standalone binary named
+//! `constellation_consensus`, which wraps this type using the
+//! [`constellation_standalone`] crate will also be created.
 
 #![allow(clippy::redundant_field_names)]
 #![allow(clippy::type_complexity)]
