@@ -37,9 +37,9 @@ use constellation_common::error::ErrorScope;
 use constellation_common::error::MutexPoison;
 use constellation_common::error::ScopedError;
 use constellation_common::error::WithMutexPoison;
+use constellation_common::notify::Notify;
+use constellation_common::notify::NotifyFlag;
 use constellation_common::shutdown::ShutdownFlag;
-use constellation_common::sync::Notify;
-use constellation_common::sync::NotifyFlag;
 use constellation_component_common::bus::dispatch::SessionDispatch;
 use constellation_component_common::bus::types::SessionDispatchTypes;
 use constellation_component_common::consensus_ctl::ConsensusCtl;
@@ -218,7 +218,7 @@ where
                "trying to send to {}",
                peer);
 
-        // XXX the protocol should be refactored to send batches.
+        // ISSUE 35: The protocol should be refactored to send batches.
         if let Some(notify) = self.pending.remove(peer) {
             let _ = sender.add_outbound(&self.msg).map_err(|err| {
                 PeerSessionAddMsgsError::LargeObj { err: err }
@@ -249,11 +249,21 @@ where
     Types: ConsensusPeerTypes<IDTypes, ProtoTypes>,
     Types::Hash: Send
 {
-    // XXX Add size hints
     #[inline]
-    pub(crate) fn new() -> Self {
-        let peers = Arc::new(Mutex::new(Vec::new()));
-        let pending = Arc::new(Mutex::new(Vec::new()));
+    pub(crate) fn new(
+        npeers: Option<usize>,
+        npending: Option<usize>
+    ) -> Self {
+        let peers = match npeers {
+            Some(npeers) => Arc::new(Mutex::new(Vec::with_capacity(npeers))),
+            None => Arc::new(Mutex::new(Vec::new()))
+        };
+        let pending = match npending {
+            Some(npending) => {
+                Arc::new(Mutex::new(Vec::with_capacity(npending)))
+            }
+            None => Arc::new(Mutex::new(Vec::new()))
+        };
 
         PeerSessionState {
             pending: pending,

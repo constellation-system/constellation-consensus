@@ -35,6 +35,8 @@ use std::time::Instant;
 
 #[cfg(feature = "standalone")]
 use clap::ArgMatches;
+#[cfg(feature = "standalone")]
+use constellation_channels::channels::UnsafeModeCtx;
 use constellation_channels::resolve::cache::NSNameCachesCtx;
 use constellation_channels::resolve::cache::ThreadedNSNameCaches;
 use constellation_common::config::Create;
@@ -304,9 +306,11 @@ where
             hash_config,
             proto_config,
             consensus_config,
-            peers_config
+            peers_config,
+            npeers,
+            npending
         ) = config.take();
-        // XXX Hacky and wrong way to set parties
+        // ISSUE 36: Hacky and wrong way to set parties
         let self_party = consensus_config.self_party().clone();
         let parties: Vec<(MulticastStreamIdx, Types::Prin)> = consensus_config
             .thread()
@@ -341,8 +345,7 @@ where
                 .map_err(|err| ConsensusComponentCreateError::IO {
                     err: err
                 })?;
-        // XXX use size hints.
-        let peer_state = PeerSessionState::new();
+        let peer_state = PeerSessionState::new(npeers, npending);
         let state = State::new(rounds);
         let (state_thread, peers_sender, consensus_sender, state_notify) =
             StateThread::new(
@@ -602,7 +605,8 @@ pub struct StandaloneCreateErrorCleanup {
 #[doc(hidden)]
 #[derive(Clone)]
 pub struct StandaloneCtx {
-    caches: ThreadedNSNameCaches
+    caches: ThreadedNSNameCaches,
+    unsafe_mode: bool
 }
 
 #[cfg(feature = "standalone")]
@@ -613,6 +617,14 @@ impl NSNameCachesCtx for StandaloneCtx {
     #[inline]
     fn name_caches(&mut self) -> &mut Self::NameCaches {
         &mut self.caches
+    }
+}
+
+#[cfg(feature = "standalone")]
+impl UnsafeModeCtx for StandaloneCtx {
+    #[inline]
+    fn unsafe_mode(&self) -> bool {
+        self.unsafe_mode
     }
 }
 
@@ -677,6 +689,7 @@ where
     fn create(
         _args: ArgMatches,
         config: Self::Config,
+        unsafe_mode: bool,
         shutdown: &ShutdownFlag
     ) -> Result<(Self, Self::CreateCleanup), Self::CreateErrorCleanup> {
         let (name_caches_config, component_config) = config.take();
@@ -689,7 +702,10 @@ where
 
                     StandaloneCreateErrorCleanup { caches: None }
                 })?;
-        let ctx = StandaloneCtx { caches: caches };
+        let ctx = StandaloneCtx {
+            caches: caches,
+            unsafe_mode: unsafe_mode
+        };
         let cleanup = StandaloneCreateCleanup {
             shutdown: shutdown.clone(),
             caches_join: caches_join
