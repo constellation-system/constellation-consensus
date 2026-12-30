@@ -32,9 +32,9 @@ use std::time::Instant;
 
 use constellation_common::error::WithMutexPoison;
 use constellation_common::net::SharedMsgs;
+use constellation_common::notify::Notify;
 use constellation_common::retry::next_retry;
 use constellation_common::shutdown::ShutdownFlag;
-use constellation_common::sync::Notify;
 use constellation_component_common::consensus_ctl::ConsensusCtlRound;
 use constellation_consensus_common::oper::OperBatch;
 use constellation_consensus_common::parties::PartyTypes;
@@ -75,7 +75,7 @@ where
     ProtoTypes::Msg: Send,
     Types: ConsensusRecvTypes<IDTypes, ProtoTypes>,
     Types::Hash: Send {
-    // XXX it should be possible to separate out the outbound mailbox
+    // ISSUE 34: It should be possible to separate out the outbound mailbox
     // and just use that.
     rounds: Arc<Mutex<Types::Rounds>>
 }
@@ -363,7 +363,6 @@ where
             Poll::new().map_err(|err| WithMutexPoison::Inner { err: err })?;
         let waker = Waker::new(poll.registry(), WAKER_TOKEN)
             .map_err(|err| WithMutexPoison::Inner { err: err })?;
-        let waker = Arc::new(waker);
         let notify = Notify::new(waker);
         let (round_reqs_send, round_reqs_recv) = channel();
         let (msgs_send, msgs_recv) = channel();

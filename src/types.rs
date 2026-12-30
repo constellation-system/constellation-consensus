@@ -28,6 +28,7 @@ use std::hash::Hash;
 
 use constellation_auth::authn::AuthNed;
 use constellation_auth::authn::AuthNedDestruct;
+use constellation_channels::channels::UnsafeModeCtx;
 use constellation_channels::resolve::cache::NSNameCachesCtx;
 use constellation_common::codec::Decoder;
 use constellation_common::codec::Encoder;
@@ -64,7 +65,7 @@ use crate::peers::PeerSessionDispatchTypes;
 use crate::recv::ConsensusAuthNRecv;
 use crate::state::State;
 
-// XXX Collapse this trait hierarchy.
+// ISSUE 37: Collapse this trait hierarchy.
 
 /// Base trait for the consensus type trait hierarchy.
 pub trait ConsensusBaseTypes {
@@ -179,7 +180,7 @@ pub trait ConsensusTypes:
     + ConsensusRecvTypes<Self::IDTypes, Self::ProtoTypes>
     + Sized {
     /// Type of contexts.
-    type Ctx: 'static + Clone + NSNameCachesCtx + Send;
+    type Ctx: 'static + Clone + NSNameCachesCtx + UnsafeModeCtx + Send;
     /// Type of principals.
     type Prin: Clone
         + Display
@@ -268,7 +269,7 @@ pub trait ConsensusTypes:
     /// Type trait for the consensus protocol bus.
     type ConsensusBusTypes: MulticastDatagramBusTypes<
             Self::Ctx,
-            // XXX This might be overly restrictive
+            // ISSUE 37: This might be overly restrictive
             MsgPrin = Self::Prin,
             SessionPrin = Self::Prin,
             OutMsg = Self::Msg,

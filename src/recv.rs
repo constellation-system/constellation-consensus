@@ -32,7 +32,7 @@ use constellation_auth::authn::AuthNedDestruct;
 use constellation_common::error::ErrorScope;
 use constellation_common::error::MutexPoison;
 use constellation_common::error::ScopedError;
-use constellation_common::sync::Notify;
+use constellation_common::notify::Notify;
 use constellation_consensus_common::parties::PartyTypes;
 use constellation_consensus_common::parties::RoundPartyIDTypes;
 use constellation_consensus_common::proto::ConsensusProtoMsgTypes;

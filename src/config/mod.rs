@@ -50,6 +50,11 @@ use serde::Serialize;
 ///
 /// - `peers`: [`DispatchLargeObjBusConfig`] for the bus used for peer
 ///   communications.
+///
+/// - `peers-size-hint`: Size hint for expected maximum number of peer sessions.
+///
+/// - `peers-pending-size-hint`: Size hint for expected maximum number of
+///   pending peer messages.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename = "consensus-component")]
 #[serde(rename_all = "kebab-case")]
@@ -119,7 +124,11 @@ pub struct ConsensusComponentConfig<
         (),
         PeerIDs,
         PeerEpochs
-    >
+    >,
+    #[serde(default)]
+    peers_size_hint: Option<usize>,
+    #[serde(default)]
+    peers_pending_size_hint: Option<usize>
 }
 
 impl<
@@ -252,6 +261,10 @@ where
     /// 1. The multicast bus configuration used in the consensus protocol.
     ///
     /// 1. The dispatch bus configuration used in the peer communications.
+    ///
+    /// 1. Size hint for the expected maximum number of peers.
+    ///
+    /// 1. Size hint for the expected maximum number of pending peer messages.
     #[inline]
     pub fn take(
         self
@@ -281,14 +294,18 @@ where
             (),
             PeerIDs,
             PeerEpochs
-        >
+        >,
+        Option<usize>,
+        Option<usize>
     ) {
         (
             self.round_ids,
             self.hash,
             self.proto,
             self.multicast,
-            self.peers
+            self.peers,
+            self.peers_size_hint,
+            self.peers_pending_size_hint
         )
     }
 }
