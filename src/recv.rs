@@ -1,4 +1,4 @@
-// Copyright © 2024-25 The Johns Hopkins Applied Physics Laboratory LLC.
+// Copyright © 2024-26 The Johns Hopkins Applied Physics Laboratory LLC.
 //
 // This program is free software: you can redistribute it and/or
 // modify it under the terms of the GNU Affero General Public License,
@@ -17,107 +17,100 @@
 // <https://www.gnu.org/licenses/>.
 
 use std::collections::HashMap;
+use std::fmt::Debug;
 use std::fmt::Display;
-use std::hash::Hash;
+use std::fmt::Formatter;
+use std::io::Error;
 use std::marker::PhantomData;
 use std::sync::Arc;
 use std::sync::RwLock;
+use std::sync::mpsc::SendError;
+use std::sync::mpsc::Sender;
 
 use constellation_auth::authn::AuthNMsgRecv;
+use constellation_auth::authn::AuthNedDestruct;
+use constellation_common::error::ErrorScope;
 use constellation_common::error::MutexPoison;
-use constellation_common::sync::Notify;
-use constellation_consensus_common::round::RoundMsg;
-use constellation_consensus_common::round::RoundsRecv;
-use constellation_consensus_common::state::RoundResultReporter;
+use constellation_common::error::ScopedError;
+use constellation_common::notify::Notify;
+use constellation_consensus_common::parties::PartyTypes;
+use constellation_consensus_common::parties::RoundPartyIDTypes;
+use constellation_consensus_common::proto::ConsensusProtoMsgTypes;
+use constellation_streams::multicast::MulticastStreamIdx;
 use log::error;
 use log::warn;
+use serde::Deserialize;
+use serde::Serialize;
 
-use crate::component::PartyStreamIdx;
+use crate::types::ConsensusRecvTypes;
 
-pub(crate) struct ConsensusAuthNRecv<R, Reporter, RoundID, Prin, Oper, Msg>
+pub struct ConsensusAuthNRecv<IDTypes, ProtoTypes, Types>
 where
-    R: RoundsRecv<RoundID, PartyStreamIdx, Oper, Msg> + Send + Sync,
-    Reporter: RoundResultReporter<RoundID, Oper> + Send + Sync,
-    RoundID: Clone + Display + Ord + Send,
-    Prin: Display + Eq + Hash + Send,
-    Msg: RoundMsg<RoundID> + Send {
-    oper: PhantomData<Oper>,
-    msg: PhantomData<Msg>,
-    round_ids: PhantomData<RoundID>,
-    prins: Arc<RwLock<HashMap<Prin, PartyStreamIdx>>>,
-    reporter: Reporter,
-    notify: Notify,
-    rounds: R
+    IDTypes: RoundPartyIDTypes<PartyID = MulticastStreamIdx> + PartyTypes,
+    IDTypes::Party: for<'a> Deserialize<'a> + Serialize + Send + Sync,
+    IDTypes::RoundID: From<u128> + Into<u128> + Send,
+    ProtoTypes: ConsensusProtoMsgTypes<IDTypes::RoundID>,
+    Types: ConsensusRecvTypes<IDTypes, ProtoTypes>,
+    Types::Hash: Send {
+    party_types: PhantomData<IDTypes>,
+    proto_types: PhantomData<ProtoTypes>,
+    types: PhantomData<Types>,
+    prins: Arc<RwLock<HashMap<IDTypes::Party, MulticastStreamIdx>>>,
+    send: Sender<(MulticastStreamIdx, ProtoTypes::Msg)>,
+    notify: Notify
 }
 
-unsafe impl<R, Reporter, RoundID, Prin, Oper, Msg> Send
-    for ConsensusAuthNRecv<R, Reporter, RoundID, Prin, Oper, Msg>
-where
-    R: RoundsRecv<RoundID, PartyStreamIdx, Oper, Msg> + Send + Sync,
-    Reporter: RoundResultReporter<RoundID, Oper> + Send + Sync,
-    RoundID: Clone + Display + Ord + Send,
-    Prin: Display + Eq + Hash + Send,
-    Msg: RoundMsg<RoundID> + Send
-{
+#[derive(Debug)]
+pub enum RecvMsgError<Msg> {
+    Send { err: SendError<Msg> },
+    Notify { err: Error },
+    MutexPoison
 }
 
-unsafe impl<R, Reporter, RoundID, Prin, Oper, Msg> Sync
-    for ConsensusAuthNRecv<R, Reporter, RoundID, Prin, Oper, Msg>
+impl<IDTypes, ProtoTypes, Types> Clone
+    for ConsensusAuthNRecv<IDTypes, ProtoTypes, Types>
 where
-    R: RoundsRecv<RoundID, PartyStreamIdx, Oper, Msg> + Send + Sync,
-    Reporter: RoundResultReporter<RoundID, Oper> + Send + Sync,
-    RoundID: Clone + Display + Ord + Send,
-    Prin: Display + Eq + Hash + Send,
-    Msg: RoundMsg<RoundID> + Send
-{
-}
-
-impl<R, Reporter, RoundID, Prin, Oper, Msg> Clone
-    for ConsensusAuthNRecv<R, Reporter, RoundID, Prin, Oper, Msg>
-where
-    R: Clone + RoundsRecv<RoundID, PartyStreamIdx, Oper, Msg> + Send + Sync,
-    Reporter: Clone + RoundResultReporter<RoundID, Oper> + Send + Sync,
-    RoundID: Clone + Display + Ord + Send,
-    Prin: Display + Eq + Hash + Send,
-    Msg: RoundMsg<RoundID> + Send
+    IDTypes: RoundPartyIDTypes<PartyID = MulticastStreamIdx> + PartyTypes,
+    IDTypes::Party: for<'a> Deserialize<'a> + Serialize + Send + Sync,
+    IDTypes::RoundID: From<u128> + Into<u128> + Send,
+    ProtoTypes: ConsensusProtoMsgTypes<IDTypes::RoundID>,
+    Types: ConsensusRecvTypes<IDTypes, ProtoTypes>,
+    Types::Hash: Send
 {
     #[inline]
     fn clone(&self) -> Self {
         ConsensusAuthNRecv {
-            oper: self.oper,
-            msg: self.msg,
-            round_ids: self.round_ids,
+            party_types: self.party_types,
+            proto_types: self.proto_types,
+            types: self.types,
             prins: self.prins.clone(),
-            reporter: self.reporter.clone(),
             notify: self.notify.clone(),
-            rounds: self.rounds.clone()
+            send: self.send.clone()
         }
     }
 }
 
-impl<R, Reporter, RoundID, Prin, Oper, Msg>
-    ConsensusAuthNRecv<R, Reporter, RoundID, Prin, Oper, Msg>
+impl<IDTypes, ProtoTypes, Types> ConsensusAuthNRecv<IDTypes, ProtoTypes, Types>
 where
-    R: RoundsRecv<RoundID, PartyStreamIdx, Oper, Msg> + Send + Sync,
-    Reporter: RoundResultReporter<RoundID, Oper> + Send + Sync,
-    RoundID: Clone + Display + Ord + Send,
-    Prin: Display + Eq + Hash + Send,
-    Msg: RoundMsg<RoundID> + Send
+    IDTypes: RoundPartyIDTypes<PartyID = MulticastStreamIdx> + PartyTypes,
+    IDTypes::Party: for<'a> Deserialize<'a> + Serialize + Send + Sync,
+    IDTypes::RoundID: From<u128> + Into<u128> + Send,
+    ProtoTypes: ConsensusProtoMsgTypes<IDTypes::RoundID>,
+    Types: ConsensusRecvTypes<IDTypes, ProtoTypes>,
+    Types::Hash: Send
 {
     #[inline]
     pub(crate) fn create(
-        reporter: Reporter,
-        rounds: R,
+        send: Sender<(MulticastStreamIdx, ProtoTypes::Msg)>,
         notify: Notify
     ) -> Self {
         ConsensusAuthNRecv {
-            oper: PhantomData,
-            msg: PhantomData,
-            round_ids: PhantomData,
+            party_types: PhantomData,
+            proto_types: PhantomData,
+            types: PhantomData,
             prins: Arc::new(RwLock::new(HashMap::new())),
-            reporter: reporter,
             notify: notify,
-            rounds: rounds
+            send: send
         }
     }
 
@@ -127,7 +120,7 @@ where
         prins: I
     ) -> Result<(), MutexPoison>
     where
-        I: Iterator<Item = (PartyStreamIdx, Prin)> {
+        I: Iterator<Item = (MulticastStreamIdx, IDTypes::Party)> {
         let mut guard = self.prins.write().map_err(|_| MutexPoison)?;
 
         *guard = prins.map(|(a, b)| (b, a)).collect();
@@ -136,14 +129,15 @@ where
     }
 }
 
-impl<R, Reporter, RoundID, Prin, Oper, Msg> Drop
-    for ConsensusAuthNRecv<R, Reporter, RoundID, Prin, Oper, Msg>
+impl<IDTypes, ProtoTypes, Types> Drop
+    for ConsensusAuthNRecv<IDTypes, ProtoTypes, Types>
 where
-    R: RoundsRecv<RoundID, PartyStreamIdx, Oper, Msg> + Send + Sync,
-    Reporter: RoundResultReporter<RoundID, Oper> + Send + Sync,
-    RoundID: Clone + Display + Ord + Send,
-    Prin: Display + Eq + Hash + Send,
-    Msg: RoundMsg<RoundID> + Send
+    IDTypes: RoundPartyIDTypes<PartyID = MulticastStreamIdx> + PartyTypes,
+    IDTypes::Party: for<'a> Deserialize<'a> + Serialize + Send + Sync,
+    IDTypes::RoundID: From<u128> + Into<u128> + Send,
+    ProtoTypes: ConsensusProtoMsgTypes<IDTypes::RoundID>,
+    Types: ConsensusRecvTypes<IDTypes, ProtoTypes>,
+    Types::Hash: Send
 {
     fn drop(&mut self) {
         if let Err(err) = self.notify.notify() {
@@ -154,36 +148,35 @@ where
     }
 }
 
-impl<R, Reporter, RoundID, Prin, Oper, Msg> AuthNMsgRecv<Prin, Msg>
-    for ConsensusAuthNRecv<R, Reporter, RoundID, Prin, Oper, Msg>
+impl<IDTypes, ProtoTypes, Types> AuthNMsgRecv<IDTypes::Party, Types::AuthNMsg>
+    for ConsensusAuthNRecv<IDTypes, ProtoTypes, Types>
 where
-    R: RoundsRecv<RoundID, PartyStreamIdx, Oper, Msg> + Send + Sync,
-    Reporter: RoundResultReporter<RoundID, Oper> + Send + Sync,
-    RoundID: Clone + Display + Ord + Send,
-    Prin: Display + Eq + Hash + Send,
-    Msg: RoundMsg<RoundID> + Send
+    IDTypes: RoundPartyIDTypes<PartyID = MulticastStreamIdx> + PartyTypes,
+    IDTypes::Party: for<'a> Deserialize<'a> + Serialize + Send + Sync,
+    IDTypes::RoundID: From<u128> + Into<u128> + Send,
+    ProtoTypes: ConsensusProtoMsgTypes<IDTypes::RoundID>,
+    ProtoTypes::Msg: Debug,
+    Types: ConsensusRecvTypes<IDTypes, ProtoTypes>,
+    Types::Hash: Send
 {
-    type RecvError = MutexPoison;
+    type RecvError = RecvMsgError<(MulticastStreamIdx, ProtoTypes::Msg)>;
 
     /// Receive an authenticated message.
     fn recv_auth_msg(
         &mut self,
-        prin: &Prin,
-        msg: Msg
+        msg: Types::AuthNMsg
     ) -> Result<(), Self::RecvError> {
-        let guard = self.prins.read().map_err(|_| MutexPoison)?;
+        let guard = self.prins.read().map_err(|_| RecvMsgError::MutexPoison)?;
+        let (prin, msg) = msg.take();
 
-        match guard.get(prin) {
+        match guard.get(&prin) {
             Some(party) => {
-                if let Err(err) =
-                    self.rounds.recv(&mut self.reporter, party, msg)
-                {
-                    warn!(target: "consensus-recv-authn-msg",
-                          "error receiving message from {}: {}",
-                          prin, err)
-                }
-
-                self.notify.notify()
+                self.send
+                    .send((party.clone(), msg))
+                    .map_err(|err| RecvMsgError::Send { err: err })?;
+                self.notify
+                    .notify()
+                    .map_err(|err| RecvMsgError::Notify { err: err })
             }
             None => {
                 warn!(target: "consensus-recv-authn-msg",
@@ -192,6 +185,29 @@ where
 
                 Ok(())
             }
+        }
+    }
+}
+
+impl<Msg> ScopedError for RecvMsgError<Msg> {
+    fn scope(&self) -> ErrorScope {
+        match self {
+            RecvMsgError::Send { err } => err.scope(),
+            RecvMsgError::Notify { err } => err.scope(),
+            RecvMsgError::MutexPoison => ErrorScope::Unrecoverable
+        }
+    }
+}
+
+impl<Msg> Display for RecvMsgError<Msg> {
+    fn fmt(
+        &self,
+        f: &mut Formatter<'_>
+    ) -> Result<(), std::fmt::Error> {
+        match self {
+            RecvMsgError::Send { err } => write!(f, "{}", err),
+            RecvMsgError::Notify { err } => write!(f, "{}", err),
+            RecvMsgError::MutexPoison => write!(f, "mutex poisoned")
         }
     }
 }

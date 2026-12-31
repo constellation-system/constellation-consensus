@@ -1,4 +1,4 @@
-// Copyright © 2024-25 The Johns Hopkins Applied Physics Laboratory LLC.
+// Copyright © 2024-26 The Johns Hopkins Applied Physics Laboratory LLC.
 //
 // This program is free software: you can redistribute it and/or
 // modify it under the terms of the GNU Affero General Public License,
@@ -16,259 +16,502 @@
 // License along with this program.  If not, see
 // <https://www.gnu.org/licenses/>.
 
-#[cfg(feature = "standalone")]
-use constellation_channels::config::ChannelRegistryChannelsConfig;
-use constellation_channels::config::ChannelRegistryConfig;
-use constellation_channels::config::CompoundFarChannelConfig;
-use constellation_channels::config::CompoundFarEndpoint;
-use constellation_channels::config::CompoundXfrmCreateParam;
-use constellation_channels::config::ResolverConfig;
-use constellation_channels::config::ThreadedFlowsParams;
+//! Configuration objects.
+//!
+//! This module provides configuration objects for creating various
+//! types in this crate.  Configuration objects support
+//! serialization/deserialization through [`serde`], and are designed
+//! specifically to be serialized and deserialized as YAML using
+//! `yaml_serde`.
+
 use constellation_channels::config::ThreadedNSNameCachesConfig;
-#[cfg(feature = "standalone")]
-use constellation_common::codec::DatagramCodec;
-#[cfg(feature = "standalone")]
-use constellation_pbft::config::PBFTConfig;
-#[cfg(feature = "standalone")]
-use constellation_pbft::msgs::PBFTMsgPERCodec;
-#[cfg(feature = "standalone")]
-use constellation_pbft::msgs::PbftMsg;
-use constellation_streams::config::BatchSlotsConfig;
-use constellation_streams::config::PartyConfig;
+use constellation_component_common::config::DispatchLargeObjBusConfig;
+use constellation_component_common::config::MulticastDatagramBusConfig;
 use serde::Deserialize;
 use serde::Serialize;
 
-#[derive(Clone, Debug, Deserialize, PartialEq, PartialOrd, Serialize)]
-#[serde(rename = "consensus-pool")]
+/// Configuration object for the consensus component.
+///
+/// # YAML Format
+///
+/// The YAML format has the following fields:
+///
+/// - `round-ids`: Configuration for round ID generators.  This field is
+///   optional.
+///
+/// - `hash`: Configuration for the hash algorithm for forming batches.  This
+///   field is optional.
+///
+/// - `proto`: Configuration for the consensus protocol.  This field is
+///   optional.
+///
+/// - `multicast`: [`MulticastDatagramBusConfig`] for the bus used for the
+///   consensus protocol.
+///
+/// - `peers`: [`DispatchLargeObjBusConfig`] for the bus used for peer
+///   communications.
+///
+/// - `peers-size-hint`: Size hint for expected maximum number of peer sessions.
+///
+/// - `peers-pending-size-hint`: Size hint for expected maximum number of
+///   pending peer messages.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename = "consensus-component")]
 #[serde(rename_all = "kebab-case")]
-pub struct ConsensusConfig<PartyID, PartyCodec, Proto, Channels, Endpoint>
-where
-    PartyCodec: Default,
-    Channels: Default,
-    Proto: Default {
+pub struct ConsensusComponentConfig<
+    RoundIDs,
+    Proto,
+    PartyID,
+    Hash,
+    ConsensusAuthN,
+    ConsensusUnix,
+    ConsensusUDP,
+    ConsensusEnc,
+    ConsensusDec,
+    ConsensusResolver,
+    ConsensusEpochs,
+    ConsensusMsgAuthN,
+    PeerHash,
+    PeerSessAuth,
+    PeerMsgAuth,
+    PeerProtoAuth,
+    PeerUnix,
+    PeerUDP,
+    PeerIDs,
+    PeerEpochs
+> where
+    RoundIDs: Default,
+    Proto: Default,
+    Hash: Default,
+    ConsensusResolver: Default,
+    ConsensusEpochs: Default,
+    ConsensusUnix: Default,
+    ConsensusUDP: Default,
+    ConsensusEnc: Default,
+    ConsensusDec: Default,
+    PeerHash: Default,
+    PeerUnix: Default,
+    PeerUDP: Default,
+    PeerIDs: Default,
+    PeerEpochs: Default {
+    /// Channel registry configuration.
+    #[serde(default)]
+    round_ids: RoundIDs,
+    #[serde(default)]
+    hash: Hash,
     #[serde(default)]
     proto: Proto,
     #[serde(flatten)]
-    multicast: MulticastConfig<PartyID, PartyCodec, Channels, Endpoint>
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, PartialOrd, Serialize)]
-#[serde(rename = "multicast")]
-#[serde(rename_all = "kebab-case")]
-pub struct MulticastConfig<PartyID, PartyCodec, Channels, Endpoint>
-where
-    PartyCodec: Default,
-    Channels: Default {
-    #[serde(flatten)]
-    #[serde(default)]
-    slots: BatchSlotsConfig,
-    /// Party identitfying this node.
-    #[serde(rename = "self")]
-    self_party: PartyID,
-    #[serde(default)]
-    party_codec: PartyCodec,
-    #[serde(flatten)]
-    parties: PartiesConfig<PartyID, Channels, Endpoint>
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, PartialOrd, Serialize)]
-#[serde(rename = "static-parties")]
-#[serde(rename_all = "kebab-case")]
-pub struct StaticPartyConfig<PartyID, Channels, Endpoint>
-where
-    Channels: Default {
-    party: PartyID,
-    #[serde(flatten)]
-    config: PartyConfig<ResolverConfig, Channels, String, Endpoint>
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, PartialOrd, Serialize)]
-#[serde(untagged)]
-pub enum PartiesConfig<PartyID, Channels, Endpoint>
-where
-    Channels: Default {
-    Static {
-        #[serde(rename = "static")]
-        stat: Vec<StaticPartyConfig<PartyID, Channels, Endpoint>>
-    }
-}
-impl<PartyID, PartyCodec, Channels, Endpoint>
-    MulticastConfig<PartyID, PartyCodec, Channels, Endpoint>
-where
-    PartyCodec: Default,
-    Channels: Default
-{
-    #[inline]
-    pub fn create(
-        self_party: PartyID,
-        party_codec: PartyCodec,
-        slots: BatchSlotsConfig,
-        parties: PartiesConfig<PartyID, Channels, Endpoint>
-    ) -> MulticastConfig<PartyID, PartyCodec, Channels, Endpoint> {
-        MulticastConfig {
-            party_codec: party_codec,
-            self_party: self_party,
-            slots: slots,
-            parties: parties
-        }
-    }
-
-    #[inline]
-    pub fn parties(&self) -> &PartiesConfig<PartyID, Channels, Endpoint> {
-        &self.parties
-    }
-
-    #[inline]
-    pub fn take(
-        self
-    ) -> (
+    multicast: MulticastDatagramBusConfig<
         PartyID,
-        PartyCodec,
-        BatchSlotsConfig,
-        PartiesConfig<PartyID, Channels, Endpoint>
-    ) {
-        (self.self_party, self.party_codec, self.slots, self.parties)
-    }
+        ConsensusAuthN,
+        ConsensusUnix,
+        ConsensusUDP,
+        ConsensusEnc,
+        ConsensusDec,
+        ConsensusResolver,
+        ConsensusEpochs,
+        ConsensusMsgAuthN
+    >,
+    peers: DispatchLargeObjBusConfig<
+        PeerHash,
+        PeerSessAuth,
+        PeerMsgAuth,
+        PeerProtoAuth,
+        PeerUnix,
+        PeerUDP,
+        (),
+        (),
+        PeerIDs,
+        PeerEpochs
+    >,
+    #[serde(default)]
+    peers_size_hint: Option<usize>,
+    #[serde(default)]
+    peers_pending_size_hint: Option<usize>
 }
 
-impl<PartyID, Channels, Endpoint> StaticPartyConfig<PartyID, Channels, Endpoint>
-where
-    Channels: Default
-{
-    #[inline]
-    pub fn create(
-        party: PartyID,
-        config: PartyConfig<ResolverConfig, Channels, String, Endpoint>
-    ) -> StaticPartyConfig<PartyID, Channels, Endpoint> {
-        StaticPartyConfig {
-            party: party,
-            config: config
-        }
-    }
-
-    #[inline]
-    pub fn party(&self) -> &PartyID {
-        &self.party
-    }
-
-    #[inline]
-    pub fn party_config(
-        &self
-    ) -> &PartyConfig<ResolverConfig, Channels, String, Endpoint> {
-        &self.config
-    }
-
-    #[inline]
-    pub fn take(
-        self
-    ) -> (
+impl<
+    RoundIDs,
+    Proto,
+    PartyID,
+    Hash,
+    ConsensusAuthN,
+    ConsensusUnix,
+    ConsensusUDP,
+    ConsensusEnc,
+    ConsensusDec,
+    ConsensusResolver,
+    ConsensusEpochs,
+    ConsensusMsgAuthN,
+    PeerHash,
+    PeerSessAuth,
+    PeerMsgAuth,
+    PeerProtoAuth,
+    PeerUnix,
+    PeerUDP,
+    PeerIDs,
+    PeerEpochs
+>
+    ConsensusComponentConfig<
+        RoundIDs,
+        Proto,
         PartyID,
-        PartyConfig<ResolverConfig, Channels, String, Endpoint>
-    ) {
-        (self.party, self.config)
-    }
-}
-
-impl<PartyID, PartyCodec, Proto, Channels, Endpoint>
-    ConsensusConfig<PartyID, PartyCodec, Proto, Channels, Endpoint>
+        Hash,
+        ConsensusAuthN,
+        ConsensusUnix,
+        ConsensusUDP,
+        ConsensusEnc,
+        ConsensusDec,
+        ConsensusResolver,
+        ConsensusEpochs,
+        ConsensusMsgAuthN,
+        PeerHash,
+        PeerSessAuth,
+        PeerMsgAuth,
+        PeerProtoAuth,
+        PeerUnix,
+        PeerUDP,
+        PeerIDs,
+        PeerEpochs
+    >
 where
-    PartyCodec: Default,
-    Channels: Default,
-    Proto: Default
+    RoundIDs: Default,
+    Proto: Default,
+    Hash: Default,
+    ConsensusResolver: Default,
+    ConsensusEpochs: Default,
+    ConsensusUnix: Default,
+    ConsensusUDP: Default,
+    ConsensusEnc: Default,
+    ConsensusDec: Default,
+    PeerHash: Default,
+    PeerUnix: Default,
+    PeerUDP: Default,
+    PeerIDs: Default,
+    PeerEpochs: Default
 {
+    /// Get the multicast bus configuration used for the consensus protocol.
     #[inline]
     pub fn multicast(
         &self
-    ) -> &MulticastConfig<PartyID, PartyCodec, Channels, Endpoint> {
+    ) -> &MulticastDatagramBusConfig<
+        PartyID,
+        ConsensusAuthN,
+        ConsensusUnix,
+        ConsensusUDP,
+        ConsensusEnc,
+        ConsensusDec,
+        ConsensusResolver,
+        ConsensusEpochs,
+        ConsensusMsgAuthN
+    > {
         &self.multicast
     }
 
+    /// Get the round ID generator configuration.
+    #[inline]
+    pub fn round_ids(&self) -> &RoundIDs {
+        &self.round_ids
+    }
+
+    /// Get the consensus protocol configuration.
     #[inline]
     pub fn proto(&self) -> &Proto {
         &self.proto
     }
 
+    /// Get the hash algorithm configuration.
+    #[inline]
+    pub fn hash(&self) -> &Hash {
+        &self.hash
+    }
+
+    /// Get the dispatch bus configuration used in the peer communications.
+    #[inline]
+    pub fn peers(
+        &self
+    ) -> &DispatchLargeObjBusConfig<
+        PeerHash,
+        PeerSessAuth,
+        PeerMsgAuth,
+        PeerProtoAuth,
+        PeerUnix,
+        PeerUDP,
+        (),
+        (),
+        PeerIDs,
+        PeerEpochs
+    > {
+        &self.peers
+    }
+
+    /// Decompose this `ConsensusComponentConfig` into its components.
+    ///
+    /// # Return Value
+    ///
+    /// Returns a tuple consisting of the following:
+    ///
+    /// 1. The round ID generator configuration.
+    ///
+    /// 1. The hash algorithm configuration.
+    ///
+    /// 1. The consensus protocol configuration.
+    ///
+    /// 1. The multicast bus configuration used in the consensus protocol.
+    ///
+    /// 1. The dispatch bus configuration used in the peer communications.
+    ///
+    /// 1. Size hint for the expected maximum number of peers.
+    ///
+    /// 1. Size hint for the expected maximum number of pending peer messages.
     #[inline]
     pub fn take(
         self
     ) -> (
+        RoundIDs,
+        Hash,
         Proto,
-        MulticastConfig<PartyID, PartyCodec, Channels, Endpoint>
+        MulticastDatagramBusConfig<
+            PartyID,
+            ConsensusAuthN,
+            ConsensusUnix,
+            ConsensusUDP,
+            ConsensusEnc,
+            ConsensusDec,
+            ConsensusResolver,
+            ConsensusEpochs,
+            ConsensusMsgAuthN
+        >,
+        DispatchLargeObjBusConfig<
+            PeerHash,
+            PeerSessAuth,
+            PeerMsgAuth,
+            PeerProtoAuth,
+            PeerUnix,
+            PeerUDP,
+            (),
+            (),
+            PeerIDs,
+            PeerEpochs
+        >,
+        Option<usize>,
+        Option<usize>
     ) {
-        (self.proto, self.multicast)
+        (
+            self.round_ids,
+            self.hash,
+            self.proto,
+            self.multicast,
+            self.peers,
+            self.peers_size_hint,
+            self.peers_pending_size_hint
+        )
     }
 }
 
-pub type RegistryConfig = ChannelRegistryConfig<
-    CompoundFarChannelConfig,
-    ThreadedFlowsParams,
-    CompoundXfrmCreateParam<(), ()>
->;
-
-/// Top-level master configuration object.
+/// Top-level configuration object for a standalone consensus component.
 ///
-/// Most configuration objects should be contained in
-/// [ConsensusConfig]; however, there are additional configurations
-/// that need to exist in a standalone instance, such as
-/// [NameCachesRefreshConfig].
+/// # YAML Format
+///
+/// The YAML format has the following fields:
+///
+/// - `name-caches`: A [`ThreadedNSNameCachesConfig`] for the name caches.
+///
+/// - `consensus`: A [`ConsensusComponentConfig`].
 #[cfg(feature = "standalone")]
-#[derive(Clone, Debug, Deserialize, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename = "consensus-config")]
 #[serde(rename_all = "kebab-case")]
-pub struct StandaloneConfig {
+pub struct StandaloneConfig<
+    RoundIDs,
+    Proto,
+    Hash,
+    ConsensusAuthN,
+    ConsensusUnix,
+    ConsensusUDP,
+    ConsensusEnc,
+    ConsensusDec,
+    ConsensusResolver,
+    ConsensusEpochs,
+    ConsensusMsgAuthN,
+    PeerHash,
+    PeerSessAuth,
+    PeerMsgAuth,
+    PeerProtoAuth,
+    PeerUnix,
+    PeerUDP,
+    PeerIDs,
+    PeerEpochs
+> where
+    RoundIDs: Default,
+    Proto: Default,
+    Hash: Default,
+    ConsensusResolver: Default,
+    ConsensusEpochs: Default,
+    ConsensusUnix: Default,
+    ConsensusUDP: Default,
+    ConsensusEnc: Default,
+    ConsensusDec: Default,
+    PeerHash: Default,
+    PeerUnix: Default,
+    PeerUDP: Default,
+    PeerIDs: Default,
+    PeerEpochs: Default {
     /// Name cache configuration.
     #[serde(default)]
     name_caches: ThreadedNSNameCachesConfig,
-    /// Channel registry configuration.
-    #[serde(flatten)]
-    registry: RegistryConfig,
     /// Core consensus engine configuration.
-    consensus: ConsensusConfig<
+    consensus: ConsensusComponentConfig<
+        RoundIDs,
+        Proto,
         String,
-        (),
-        PBFTConfig,
-        ChannelRegistryChannelsConfig<
-            <PBFTMsgPERCodec as DatagramCodec<PbftMsg>>::Param
-        >,
-        CompoundFarEndpoint
+        Hash,
+        ConsensusAuthN,
+        ConsensusUnix,
+        ConsensusUDP,
+        ConsensusEnc,
+        ConsensusDec,
+        ConsensusResolver,
+        ConsensusEpochs,
+        ConsensusMsgAuthN,
+        PeerHash,
+        PeerSessAuth,
+        PeerMsgAuth,
+        PeerProtoAuth,
+        PeerUnix,
+        PeerUDP,
+        PeerIDs,
+        PeerEpochs
     >
 }
 
 #[cfg(feature = "standalone")]
-impl StandaloneConfig {
+impl<
+    RoundIDs,
+    Proto,
+    Hash,
+    ConsensusAuthN,
+    ConsensusUnix,
+    ConsensusUDP,
+    ConsensusEnc,
+    ConsensusDec,
+    ConsensusResolver,
+    ConsensusEpochs,
+    ConsensusMsgAuthN,
+    PeerHash,
+    PeerSessAuth,
+    PeerMsgAuth,
+    PeerProtoAuth,
+    PeerUnix,
+    PeerUDP,
+    PeerIDs,
+    PeerEpochs
+>
+    StandaloneConfig<
+        RoundIDs,
+        Proto,
+        Hash,
+        ConsensusAuthN,
+        ConsensusUnix,
+        ConsensusUDP,
+        ConsensusEnc,
+        ConsensusDec,
+        ConsensusResolver,
+        ConsensusEpochs,
+        ConsensusMsgAuthN,
+        PeerHash,
+        PeerSessAuth,
+        PeerMsgAuth,
+        PeerProtoAuth,
+        PeerUnix,
+        PeerUDP,
+        PeerIDs,
+        PeerEpochs
+    >
+where
+    RoundIDs: Default,
+    Proto: Default,
+    Hash: Default,
+    ConsensusResolver: Default,
+    ConsensusEpochs: Default,
+    ConsensusUnix: Default,
+    ConsensusUDP: Default,
+    ConsensusEnc: Default,
+    ConsensusDec: Default,
+    PeerHash: Default,
+    PeerUnix: Default,
+    PeerUDP: Default,
+    PeerIDs: Default,
+    PeerEpochs: Default
+{
+    /// Get the consensus component configuration.
     #[inline]
     pub fn consensus(
         &self
-    ) -> &ConsensusConfig<
+    ) -> &ConsensusComponentConfig<
+        RoundIDs,
+        Proto,
         String,
-        (),
-        PBFTConfig,
-        ChannelRegistryChannelsConfig<
-            <PBFTMsgPERCodec as DatagramCodec<PbftMsg>>::Param
-        >,
-        CompoundFarEndpoint
+        Hash,
+        ConsensusAuthN,
+        ConsensusUnix,
+        ConsensusUDP,
+        ConsensusEnc,
+        ConsensusDec,
+        ConsensusResolver,
+        ConsensusEpochs,
+        ConsensusMsgAuthN,
+        PeerHash,
+        PeerSessAuth,
+        PeerMsgAuth,
+        PeerProtoAuth,
+        PeerUnix,
+        PeerUDP,
+        PeerIDs,
+        PeerEpochs
     > {
         &self.consensus
     }
 
     /// Decompose this `StandaloneConfig` into its components.
+    ///
+    /// # Return Value
+    ///
+    /// Returns a tuple consisting of the following:
+    ///
+    /// 1. The name cache configuration.
+    ///
+    /// 1. The consensus component configuration.
     #[inline]
     pub fn take(
         self
     ) -> (
         ThreadedNSNameCachesConfig,
-        RegistryConfig,
-        ConsensusConfig<
+        ConsensusComponentConfig<
+            RoundIDs,
+            Proto,
             String,
-            (),
-            PBFTConfig,
-            ChannelRegistryChannelsConfig<
-                <PBFTMsgPERCodec as DatagramCodec<PbftMsg>>::Param
-            >,
-            CompoundFarEndpoint
+            Hash,
+            ConsensusAuthN,
+            ConsensusUnix,
+            ConsensusUDP,
+            ConsensusEnc,
+            ConsensusDec,
+            ConsensusResolver,
+            ConsensusEpochs,
+            ConsensusMsgAuthN,
+            PeerHash,
+            PeerSessAuth,
+            PeerMsgAuth,
+            PeerProtoAuth,
+            PeerUnix,
+            PeerUDP,
+            PeerIDs,
+            PeerEpochs
         >
     ) {
-        (self.name_caches, self.registry, self.consensus)
+        (self.name_caches, self.consensus)
     }
 }
 
